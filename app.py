@@ -180,7 +180,10 @@ from io import BytesIO
 
 SCENARIO_FILE = Path(__file__).parent / "saved_scenarios.json"
 
+SCENARIO_FILE_READ_ONLY = False
+
 def read_scenarios():
+    global SCENARIO_FILE_READ_ONLY
     try:
         if not SCENARIO_FILE.exists():
             return {}
@@ -196,7 +199,9 @@ def read_scenarios():
             and isinstance(item.get("inputs"), dict)
         }
     except (OSError, json.JSONDecodeError, ValueError):
-        st.sidebar.warning("Saved scenarios file is invalid or could not be read. The original file is left untouched.")
+        # Do not let a later save replace a file that could not be read.
+        SCENARIO_FILE_READ_ONLY = True
+        st.sidebar.warning("Saved scenarios file is invalid or could not be read. Local saving is paused to protect the original file.")
         return {}
 
 def write_scenarios(data):
@@ -238,7 +243,9 @@ else:
 scenario_name = st.text_input("Scenario name", placeholder="e.g. High demand - October")
 save_col, pdf_col = st.columns(2)
 if save_col.button("💾 Save current scenario", use_container_width=True):
-    if not scenario_name.strip():
+    if SCENARIO_FILE_READ_ONLY:
+        st.error("Local saving is paused because the existing scenario file could not be read. Back it up and repair it before saving again.")
+    elif not scenario_name.strip():
         st.warning("Enter a scenario name before saving.")
     else:
         snapshot = {key: st.session_state.get(key) for key in current_keys if key in st.session_state}
