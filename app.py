@@ -33,7 +33,7 @@ st.sidebar.caption("Prototype v0.6")
 INPUT_RULES = {
     "traffic_demand": (10, 100, 1), "traffic_capacity": (10, 120, 1),
     "inventory_stock": (0, 5000, 1), "inventory_demand": (0, 5000, 1),
-    "log_orders": (1, 3000, 25, 500), "log_vehicles": (1, 150, 1),
+    "log_orders": (1, 3000, 25), "log_vehicles": (1, 150, 1),
     "log_capacity": (1, 150, 1), "log_distance": (1, 150, 1),
     "log_cost": (1, 150, 1), "log_hours": (1, 24, 1),
     "energy_demand": (100, 100000, 100), "energy_supply": (100, 100000, 100),
@@ -44,16 +44,22 @@ INPUT_RULES = {
     "em_resources_each": (1, 50, 1),
 }
 
-# Apply queued scenario inputs before Streamlit creates the widgets.
-# This avoids changing widget state after the corresponding widget exists.
+DOMAIN_INPUT_KEYS = {
+    "Traffic & Transportation": ["traffic_demand", "traffic_capacity"],
+    "Business & Inventory": ["inventory_stock", "inventory_demand"],
+    "Logistics & Delivery": ["log_orders", "log_vehicles", "log_capacity", "log_distance", "log_cost", "log_hours"],
+    "Energy Management": ["energy_demand", "energy_supply", "energy_renewable", "energy_reduction", "energy_tariff"],
+    "Emergency Planning": ["em_incidents", "em_teams", "em_team_capacity", "em_response_time", "em_resources", "em_resources_each"],
+}
+
+# Apply only inputs belonging to the currently selected domain, before widgets exist.
 pending_inputs = st.session_state.pop("nexora_pending_inputs", None)
 if isinstance(pending_inputs, dict):
     for input_key, input_value in pending_inputs.items():
         rule = INPUT_RULES.get(input_key)
-        if rule and type(input_value) is int:
+        if input_key in DOMAIN_INPUT_KEYS[domain] and rule and type(input_value) is int:
             minimum, maximum, step = rule[:3]
-            step_base = rule[3] if len(rule) == 4 else minimum
-            if minimum <= input_value <= maximum and (input_value - step_base) % step == 0:
+            if minimum <= input_value <= maximum and (input_value - minimum) % step == 0:
                 st.session_state[input_key] = input_value
 
 st.title(domain)
@@ -212,13 +218,7 @@ def write_scenarios(data):
 
 # Every slider uses an explicit key so a saved scenario can restore its inputs.
 scenario_store = read_scenarios()
-active_keys = {
-    "Traffic & Transportation": ["traffic_demand", "traffic_capacity"],
-    "Business & Inventory": ["inventory_stock", "inventory_demand"],
-    "Logistics & Delivery": ["log_orders", "log_vehicles", "log_capacity", "log_distance", "log_cost", "log_hours"],
-    "Energy Management": ["energy_demand", "energy_supply", "energy_renewable", "energy_reduction", "energy_tariff"],
-    "Emergency Planning": ["em_incidents", "em_teams", "em_team_capacity", "em_response_time", "em_resources", "em_resources_each"],
-}
+active_keys = DOMAIN_INPUT_KEYS
 current_keys = active_keys[domain]
 
 st.sidebar.divider()
@@ -603,10 +603,14 @@ else:
 
             cloud_items = st.session_state.get("nexora_cloud_scenarios", [])
             if cloud_items:
-                cloud_labels = {f'{item["name"]} • {item.get("created_at", "")[:10]}': item for item in cloud_items}
+                cloud_labels = {
+                    f'{item.get("name", "Untitled")} • {item.get("created_at", "")[:10]} • #{item.get("id", index)}': item
+                    for index, item in enumerate(cloud_items)
+                }
                 cloud_choice = st.sidebar.selectbox("Cloud scenarios", list(cloud_labels.keys()), key="nexora_cloud_choice")
                 if st.sidebar.button("Load cloud scenario", use_container_width=True):
-                    st.session_state["nexora_pending_inputs"] = cloud_labels[cloud_choice].get("inputs", {})
+                    selected_inputs = cloud_labels[cloud_choice].get("inputs", {})
+                    st.session_state["nexora_pending_inputs"] = selected_inputs if isinstance(selected_inputs, dict) else {}
                     st.rerun()
             else:
                 st.sidebar.caption("No cloud scenarios loaded. Select Refresh cloud scenarios.")
