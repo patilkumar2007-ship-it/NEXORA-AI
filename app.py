@@ -296,9 +296,20 @@ if pdf_col.button("📄 Prepare PDF report", use_container_width=True):
         st.error("PDF library missing. Run: pip install reportlab")
     else:
         st.session_state["nexora_pdf_report"] = pdf_bytes
+        st.session_state["nexora_pdf_report_domain"] = domain
+        st.session_state["nexora_pdf_report_inputs"] = {
+            key: st.session_state.get(key) for key in current_keys
+        }
         st.success("Your report is ready below.")
 
-if "nexora_pdf_report" in st.session_state:
+# A report is only offered while its domain and inputs still match the
+# current screen; otherwise users could download an outdated report by mistake.
+current_report_inputs = {key: st.session_state.get(key) for key in current_keys}
+report_is_current = (
+    st.session_state.get("nexora_pdf_report_domain") == domain
+    and st.session_state.get("nexora_pdf_report_inputs") == current_report_inputs
+)
+if report_is_current and "nexora_pdf_report" in st.session_state:
     st.download_button(
         "⬇️ Download simulation report",
         data=st.session_state["nexora_pdf_report"],
