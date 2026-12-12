@@ -39,7 +39,7 @@ anon_key = "YOUR_SUPABASE_ANON_KEY"
 
 Never commit credentials or use the service-role key in this client app.
 
-Create the table in Supabase SQL Editor (if it already exists, inspect it and apply only missing changes):
+Create or verify the table in Supabase SQL Editor. This setup is safe to rerun: it recreates only the named policies and keeps the app's current database permissions limited to reading and inserting scenarios.
 
 ```sql
 create table if not exists public.scenarios (
@@ -52,21 +52,27 @@ create table if not exists public.scenarios (
 );
 
 alter table public.scenarios enable row level security;
-grant select, insert, update, delete on public.scenarios to authenticated;
+
+-- The current app only reads and inserts scenarios; it does not edit or delete them.
+revoke update, delete on public.scenarios from anon, authenticated;
+grant select, insert on public.scenarios to authenticated;
 grant usage, select on sequence public.scenarios_id_seq to authenticated;
 
+create index if not exists scenarios_user_domain_created_idx
+on public.scenarios (user_id, domain, created_at desc);
+
+drop policy if exists "Users can read their own scenarios" on public.scenarios;
 create policy "Users can read their own scenarios"
-on public.scenarios for select to authenticated using (auth.uid() = user_id);
+on public.scenarios for select to authenticated
+using (auth.uid() = user_id);
+
+drop policy if exists "Users can insert their own scenarios" on public.scenarios;
 create policy "Users can insert their own scenarios"
-on public.scenarios for insert to authenticated with check (auth.uid() = user_id);
-create policy "Users can update their own scenarios"
-on public.scenarios for update to authenticated
-using (auth.uid() = user_id) with check (auth.uid() = user_id);
-create policy "Users can delete their own scenarios"
-on public.scenarios for delete to authenticated using (auth.uid() = user_id);
+on public.scenarios for insert to authenticated
+with check (auth.uid() = user_id);
 ```
 
-Cloud sync requires email/password authentication. Row-level security restricts each user to their own scenarios. If SQL execution is unavailable, use the Supabase dashboard's table privileges and RLS policy editor; do not disable RLS.
+Cloud sync requires email/password authentication. Row-level security restricts each signed-in user to their own scenarios. The app also filters cloud queries by the active user and selected domain. Do not disable RLS. If SQL execution is unavailable, use the Supabase dashboard's table privileges and RLS policy editor to apply the same permissions and policies.
 
 ## Project status
 Prototype in active development. Calculations use simplified assumptions and manually selected inputs. Live data integrations, forecasting models, and production deployment are future work.
