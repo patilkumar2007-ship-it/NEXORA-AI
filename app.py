@@ -292,8 +292,84 @@ def build_pdf_report():
         ("PADDING", (0, 0), (-1, -1), 8),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.whitesmoke, colors.white]),
     ]))
-    story.extend([report_table, Spacer(1, 16),
-        Paragraph("Note: Results are illustrative planning estimates and are not live operational predictions.", styles["Italic"])])
+
+    # Recalculate the same transparent indicators shown in the active module.
+    inputs = {key: st.session_state.get(key) for key in current_keys}
+    results_data = [["Calculated result", "Value"]]
+
+    def add_result(label, value):
+        results_data.append([label, str(value)])
+
+    if domain == "Traffic & Transportation":
+        demand = inputs["traffic_demand"]
+        capacity = inputs["traffic_capacity"]
+        add_result("Capacity utilization", f"{demand / capacity * 100:.1f}%")
+        add_result("Over-capacity gap", f"{max(0, demand - capacity)} percentage points")
+    elif domain == "Business & Inventory":
+        stock = inputs["inventory_stock"]
+        demand = inputs["inventory_demand"]
+        fulfilled = min(stock, demand)
+        add_result("Fulfilled demand", f"{fulfilled:,} units")
+        add_result("Demand fill rate", f"{(fulfilled / demand * 100 if demand else 100):.1f}%")
+        add_result("Shortage", f"{max(0, demand - stock):,} units")
+        add_result("Surplus", f"{max(0, stock - demand):,} units")
+    elif domain == "Logistics & Delivery":
+        orders = inputs["log_orders"]
+        vehicles = inputs["log_vehicles"]
+        capacity_each = inputs["log_capacity"]
+        fleet_capacity = vehicles * capacity_each
+        vehicles_needed = (orders + capacity_each - 1) // capacity_each
+        total_distance = orders * inputs["log_distance"]
+        total_cost = total_distance * inputs["log_cost"]
+        add_result("Fleet capacity", f"{fleet_capacity:,} orders/day")
+        add_result("Vehicles required", str(vehicles_needed))
+        add_result("Fleet utilization", f"{orders / fleet_capacity * 100:.1f}%")
+        add_result("Estimated total distance", f"{total_distance:,} km")
+        add_result("Estimated daily operating cost", f"₹{total_cost:,.0f}")
+    elif domain == "Energy Management":
+        demand = inputs["energy_demand"]
+        supply = inputs["energy_supply"]
+        renewable_share = inputs["energy_renewable"]
+        reduction = inputs["energy_reduction"]
+        adjusted = round(demand * (1 - reduction / 100))
+        renewable_available = round(supply * renewable_share / 100)
+        grid_available = max(0, supply - renewable_available)
+        renewable_used = min(adjusted, renewable_available)
+        grid_used = min(max(0, adjusted - renewable_used), grid_available)
+        shortage = max(0, adjusted - renewable_used - grid_used)
+        add_result("Adjusted demand", f"{adjusted:,} kWh")
+        add_result("Renewable energy used", f"{renewable_used:,} kWh")
+        add_result("Grid energy used", f"{grid_used:,} kWh")
+        add_result("Energy shortfall", f"{shortage:,} kWh")
+        add_result("Estimated grid cost", f"₹{grid_used * inputs['energy_tariff']:,.0f}")
+    elif domain == "Emergency Planning":
+        incidents = inputs["em_incidents"]
+        teams = inputs["em_teams"]
+        team_capacity = teams * inputs["em_team_capacity"]
+        resources_needed = incidents * inputs["em_resources_each"]
+        resource_coverage = min(100, inputs["em_resources"] / resources_needed * 100)
+        add_result("Team handling capacity", f"{team_capacity:,} incidents")
+        add_result("Uncovered incidents", f"{max(0, incidents - team_capacity):,}")
+        add_result("Team coverage", f"{min(100, team_capacity / incidents * 100):.1f}%")
+        add_result("Resource coverage", f"{resource_coverage:.1f}%")
+        add_result("Incidents per team", f"{incidents / teams:.1f}")
+
+    results_table = Table(results_data, colWidths=[260, 220])
+    results_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#203864")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+        ("PADDING", (0, 0), (-1, -1), 8),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.whitesmoke, colors.white]),
+    ]))
+    story.extend([
+        report_table,
+        Spacer(1, 14),
+        Paragraph("Calculated results", styles["Heading2"]),
+        results_table,
+        Spacer(1, 16),
+        Paragraph("Note: Results are illustrative planning estimates and are not live operational predictions.", styles["Italic"]),
+    ])
     doc.build(story)
     buffer.seek(0)
     return buffer.getvalue()
