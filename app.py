@@ -33,7 +33,7 @@ st.sidebar.caption("Prototype v0.6")
 INPUT_RULES = {
     "traffic_demand": (10, 100, 1), "traffic_capacity": (10, 120, 1),
     "inventory_stock": (0, 5000, 1), "inventory_demand": (0, 5000, 1),
-    "log_orders": (1, 3000, 25), "log_vehicles": (1, 150, 1),
+    "log_orders": (1, 3000, 25, 500), "log_vehicles": (1, 150, 1),
     "log_capacity": (1, 150, 1), "log_distance": (1, 150, 1),
     "log_cost": (1, 150, 1), "log_hours": (1, 24, 1),
     "energy_demand": (100, 100000, 100), "energy_supply": (100, 100000, 100),
@@ -51,8 +51,9 @@ if isinstance(pending_inputs, dict):
     for input_key, input_value in pending_inputs.items():
         rule = INPUT_RULES.get(input_key)
         if rule and type(input_value) is int:
-            minimum, maximum, step = rule
-            if minimum <= input_value <= maximum and (input_value - minimum) % step == 0:
+            minimum, maximum, step = rule[:3]
+            step_base = rule[3] if len(rule) == 4 else minimum
+            if minimum <= input_value <= maximum and (input_value - step_base) % step == 0:
                 st.session_state[input_key] = input_value
 
 st.title(domain)
