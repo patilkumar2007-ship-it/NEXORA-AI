@@ -424,7 +424,10 @@ def show_cloud_database_error(action, exc):
     if "42501" in error_text or "permission denied" in error_text.lower():
         st.sidebar.error(f"Cloud {action} blocked by Supabase permissions (42501). Check the scenarios table grants and RLS policies. See the Supabase setup SQL in README.md.")
     else:
-        st.sidebar.error(f"Cloud {action} failed: {error_text}")
+        st.sidebar.error(
+            f"Cloud {action} failed. Check your Supabase project URL/key, network connection, "
+            "table schema, and project status. Sensitive server details are hidden."
+        )
 
 supabase_url, supabase_anon_key = get_supabase_config()
 cloud_ready = bool(supabase_url and supabase_anon_key)
@@ -469,8 +472,8 @@ else:
                         auth_result = supabase_client.auth.sign_in_with_password({"email": cloud_email.strip(), "password": cloud_password})
                         st.session_state["nexora_cloud_user"] = auth_result.user
                         st.rerun()
-                except Exception as exc:
-                    st.sidebar.error(f"Authentication failed: {exc}")
+                except Exception:
+                    st.sidebar.error("Authentication failed. Check the email/password and Supabase Auth settings.")
         else:
             cloud_user = st.session_state["nexora_cloud_user"]
             st.sidebar.success(f"Signed in: {cloud_user.email}")
@@ -518,5 +521,5 @@ else:
                 st.sidebar.caption("No cloud scenarios loaded. Select Refresh cloud scenarios.")
     except ImportError:
         st.sidebar.warning("Install the Supabase client: pip install supabase")
-    except Exception as exc:
-        st.sidebar.error(f"Cloud connection error: {exc}")
+    except Exception:
+        st.sidebar.error("Could not connect to Supabase. Verify the project URL/key, network, and Supabase project status.")
