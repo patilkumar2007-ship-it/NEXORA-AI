@@ -436,8 +436,10 @@ if "nexora_supabase" not in st.session_state:
     st.session_state["nexora_supabase"] = None
 if "nexora_cloud_user" not in st.session_state:
     st.session_state["nexora_cloud_user"] = None
+if "nexora_cloud_scenarios_user" not in st.session_state:
+    st.session_state["nexora_cloud_scenarios_user"] = None
 
-# Do not display a previously loaded domain's cloud scenarios after switching modules.
+# Cloud scenario data must never leak between domains or signed-in accounts.
 if st.session_state.get("nexora_cloud_scenarios_domain") != domain:
     st.session_state["nexora_cloud_scenarios"] = []
     st.session_state["nexora_cloud_scenarios_domain"] = domain
@@ -476,12 +478,17 @@ else:
                     st.sidebar.error("Authentication failed. Check the email/password and Supabase Auth settings.")
         else:
             cloud_user = st.session_state["nexora_cloud_user"]
+            if st.session_state.get("nexora_cloud_scenarios_user") != cloud_user.id:
+                st.session_state["nexora_cloud_scenarios"] = []
+                st.session_state["nexora_cloud_scenarios_user"] = cloud_user.id
             st.sidebar.success(f"Signed in: {cloud_user.email}")
             if st.sidebar.button("Sign out", use_container_width=True):
                 try:
                     supabase_client.auth.sign_out()
                 finally:
                     st.session_state["nexora_cloud_user"] = None
+                    st.session_state["nexora_cloud_scenarios"] = []
+                    st.session_state["nexora_cloud_scenarios_user"] = None
                     st.rerun()
 
             st.sidebar.caption("Cloud scenarios are private to your signed-in account.")
