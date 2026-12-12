@@ -28,12 +28,32 @@ domain = st.sidebar.selectbox("Select simulation", [
 st.sidebar.divider()
 st.sidebar.caption("Prototype v0.6")
 
+# Validate restored values before assigning them to widget state.
+# Only known integer inputs within the sliders' ranges/steps are accepted.
+INPUT_RULES = {
+    "traffic_demand": (10, 100, 1), "traffic_capacity": (10, 120, 1),
+    "inventory_stock": (0, 5000, 1), "inventory_demand": (0, 5000, 1),
+    "log_orders": (1, 3000, 25), "log_vehicles": (1, 150, 1),
+    "log_capacity": (1, 150, 1), "log_distance": (1, 150, 1),
+    "log_cost": (1, 150, 1), "log_hours": (1, 24, 1),
+    "energy_demand": (100, 100000, 100), "energy_supply": (100, 100000, 100),
+    "energy_renewable": (0, 100, 1), "energy_reduction": (0, 60, 1),
+    "energy_tariff": (1, 50, 1), "em_incidents": (1, 1000, 1),
+    "em_teams": (1, 200, 1), "em_team_capacity": (1, 50, 1),
+    "em_response_time": (1, 180, 1), "em_resources": (1, 10000, 1),
+    "em_resources_each": (1, 50, 1),
+}
+
 # Apply queued scenario inputs before Streamlit creates the widgets.
-# This avoids modifying widget state after the corresponding widget has been instantiated.
+# This avoids changing widget state after the corresponding widget exists.
 pending_inputs = st.session_state.pop("nexora_pending_inputs", None)
 if isinstance(pending_inputs, dict):
     for input_key, input_value in pending_inputs.items():
-        st.session_state[input_key] = input_value
+        rule = INPUT_RULES.get(input_key)
+        if rule and type(input_value) is int:
+            minimum, maximum, step = rule
+            if minimum <= input_value <= maximum and (input_value - minimum) % step == 0:
+                st.session_state[input_key] = input_value
 
 st.title(domain)
 st.write("Change the inputs to explore a scenario. Results are illustrative planning estimates, not live operational predictions.")
@@ -161,15 +181,28 @@ SCENARIO_FILE = Path(__file__).parent / "saved_scenarios.json"
 
 def read_scenarios():
     try:
-        if SCENARIO_FILE.exists():
-            data = json.loads(SCENARIO_FILE.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError):
-        st.sidebar.warning("Saved scenarios file could not be read.")
-    return {}
+        if not SCENARIO_FILE.exists():
+            return {}
+        data = json.loads(SCENARIO_FILE.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("Scenario library must contain a JSON object.")
+        # Ignore malformed records instead of letting one bad entry crash the app.
+        return {
+            name: item for name, item in data.items()
+            if isinstance(name, str)
+            and isinstance(item, dict)
+            and isinstance(item.get("domain"), str)
+            and isinstance(item.get("inputs"), dict)
+        }
+    except (OSError, json.JSONDecodeError, ValueError):
+        st.sidebar.warning("Saved scenarios file is invalid or could not be read. The original file is left untouched.")
+        return {}
 
 def write_scenarios(data):
-    SCENARIO_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    # Replace the library atomically to reduce the risk of a truncated JSON file.
+    temporary_file = SCENARIO_FILE.with_name(SCENARIO_FILE.name + ".tmp")
+    temporary_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    temporary_file.replace(SCENARIO_FILE)
 
 # Every slider uses an explicit key so a saved scenario can restore its inputs.
 scenario_store = read_scenarios()
@@ -189,7 +222,12 @@ saved_for_domain = {
     if item.get("domain") == domain
 }
 if saved_for_domain:
-    selected_saved = st.sidebar.selectbox("Saved scenarios", list(saved_for_domain.keys()), key="scenario_to_load")
+    selected_saved = st.sidebar.selectbox(
+        "Saved scenarios",
+        list(saved_for_domain.keys()),
+        format_func=lambda scenario_id: saved_for_domain[scenario_id].get("name", scenario_id),
+        key="scenario_to_load",
+    )
     if st.sidebar.button("Load selected scenario", use_container_width=True):
         st.session_state["nexora_pending_inputs"] = saved_for_domain[selected_saved].get("inputs", {})
         st.rerun()
@@ -203,7 +241,9 @@ if save_col.button("💾 Save current scenario", use_container_width=True):
         st.warning("Enter a scenario name before saving.")
     else:
         snapshot = {key: st.session_state.get(key) for key in current_keys if key in st.session_state}
-        scenario_store[scenario_name.strip()] = {
+        scenario_id = f"{domain}::{scenario_name.strip()}"
+        scenario_store[scenario_id] = {
+            "name": scenario_name.strip(),
             "domain": domain,
             "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
             "inputs": snapshot,
@@ -338,10 +378,11 @@ comparison_candidates = {
 }
 if len(comparison_candidates) >= 2:
     compare_names = list(comparison_candidates.keys())
+    display_scenario_name = lambda scenario_id: comparison_candidates[scenario_id].get("name", scenario_id)
     ca, cb = st.columns(2)
-    first_name = ca.selectbox("Scenario A", compare_names, key="v05_compare_a")
+    first_name = ca.selectbox("Scenario A", compare_names, format_func=display_scenario_name, key="v05_compare_a")
     second_options = [name for name in compare_names if name != first_name]
-    second_name = cb.selectbox("Scenario B", second_options, key="v05_compare_b")
+    second_name = cb.selectbox("Scenario B", second_options, format_func=display_scenario_name, key="v05_compare_b")
     first_inputs = comparison_candidates[first_name].get("inputs", {})
     second_inputs = comparison_candidates[second_name].get("inputs", {})
     compare_rows = []
@@ -381,6 +422,11 @@ if "nexora_supabase" not in st.session_state:
     st.session_state["nexora_supabase"] = None
 if "nexora_cloud_user" not in st.session_state:
     st.session_state["nexora_cloud_user"] = None
+
+# Do not display a previously loaded domain's cloud scenarios after switching modules.
+if st.session_state.get("nexora_cloud_scenarios_domain") != domain:
+    st.session_state["nexora_cloud_scenarios"] = []
+    st.session_state["nexora_cloud_scenarios_domain"] = domain
 
 st.sidebar.divider()
 st.sidebar.subheader("☁️ Cloud Account")
@@ -446,6 +492,7 @@ else:
                 try:
                     cloud_result = supabase_client.table("scenarios").select("id,name,domain,inputs,created_at").eq("user_id", cloud_user.id).eq("domain", domain).order("created_at", desc=True).execute()
                     st.session_state["nexora_cloud_scenarios"] = cloud_result.data or []
+                    st.session_state["nexora_cloud_scenarios_domain"] = domain
                 except Exception as exc:
                     show_cloud_database_error("scenario loading", exc)
 
