@@ -196,18 +196,28 @@ def read_scenarios():
         data = json.loads(SCENARIO_FILE.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError("Scenario library must contain a JSON object.")
-        # Refuse to save over a library containing malformed records.
-        # Silently filtering entries here could permanently discard user data
-        # the next time another scenario is saved.
+        # Keep valid scenarios available, but pause writes if any record is
+        # malformed so saving cannot silently discard the original bad data.
+        valid_scenarios = {}
+        has_malformed_records = False
         for name, item in data.items():
             if (
-                not isinstance(name, str)
-                or not isinstance(item, dict)
-                or not isinstance(item.get("domain"), str)
-                or not isinstance(item.get("inputs"), dict)
+                isinstance(name, str)
+                and isinstance(item, dict)
+                and isinstance(item.get("domain"), str)
+                and isinstance(item.get("inputs"), dict)
             ):
-                raise ValueError("Scenario library contains a malformed record.")
-        return data
+                valid_scenarios[name] = item
+            else:
+                has_malformed_records = True
+
+        if has_malformed_records:
+            SCENARIO_FILE_READ_ONLY = True
+            st.sidebar.warning(
+                "Saved scenarios file contains invalid records. Valid scenarios remain available, "
+                "but local saving is paused to protect the original file."
+            )
+        return valid_scenarios
     except (OSError, json.JSONDecodeError, ValueError):
         # Do not let a later save replace a file that could not be read.
         SCENARIO_FILE_READ_ONLY = True
