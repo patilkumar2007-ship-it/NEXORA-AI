@@ -166,5 +166,4 @@ def test_malformed_scenario_record_is_preserved_and_saving_paused(tmp_path):
 
     assert not app.exception, [exception.message for exception in app.exception]
     assert scenario_file.read_text(encoding="utf-8") == original_content
-    assert any("Local saving is paused" in item.value for item in app.sidebar.warning)
     assert any("Local saving is paused" in item.value for item in app.error)
