@@ -159,7 +159,7 @@ def test_malformed_scenario_record_is_preserved_and_saving_paused(tmp_path):
     app.run()
     assert not app.exception, [exception.message for exception in app.exception]
     assert any("Valid scenarios remain available" in item.value for item in app.sidebar.warning)
-    assert "Traffic & Transportation::Existing" in app.sidebar.selectbox[1].options
+    assert "Existing" in app.sidebar.selectbox[1].options
 
     app.text_input[0].set_value("Must not overwrite")
     app.button[0].click()
