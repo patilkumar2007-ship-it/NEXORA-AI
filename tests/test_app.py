@@ -86,3 +86,54 @@ def test_emergency_capacity_boundary():
     app.slider[0].set_value(51)
     app.run()
     assert any("Capacity gap: 1 incident(s)" in item.value for item in app.warning)
+
+
+def isolated_app(tmp_path) -> AppTest:
+    """Run a copy of the app so file-persistence tests never touch repo data."""
+    import shutil
+
+    isolated_script = tmp_path / "app.py"
+    shutil.copy2(APP_PATH, isolated_script)
+    return AppTest.from_file(str(isolated_script), default_timeout=30)
+
+
+def test_restored_inputs_accept_valid_values_for_active_domain(tmp_path):
+    app = isolated_app(tmp_path)
+    app.session_state["nexora_pending_inputs"] = {
+        "traffic_demand": 80,
+        "inventory_stock": 900,
+    }
+    app.run()
+
+    assert not app.exception, [exception.message for exception in app.exception]
+    assert app.session_state["traffic_demand"] == 80
+    # Inputs belonging to another domain must not be restored.
+    assert "inventory_stock" not in app.session_state
+
+
+def test_restored_inputs_reject_out_of_range_values(tmp_path):
+    app = isolated_app(tmp_path)
+    app.session_state["nexora_pending_inputs"] = {"traffic_demand": 101}
+    app.run()
+
+    assert not app.exception, [exception.message for exception in app.exception]
+    assert app.session_state["traffic_demand"] == 65
+
+
+def test_invalid_scenario_file_is_preserved_and_saving_paused(tmp_path):
+    import json
+
+    app = isolated_app(tmp_path)
+    scenario_file = tmp_path / "saved_scenarios.json"
+    original_content = "{ this is not valid JSON"
+    scenario_file.write_text(original_content, encoding="utf-8")
+
+    app.run()
+    assert not app.exception, [exception.message for exception in app.exception]
+    app.text_input[0].set_value("Must not overwrite")
+    app.button[0].click()
+    app.run()
+
+    assert not app.exception, [exception.message for exception in app.exception]
+    assert scenario_file.read_text(encoding="utf-8") == original_content
+    assert any("Local saving is paused" in item.value for item in app.error)
