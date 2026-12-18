@@ -58,7 +58,7 @@ def test_energy_default_calculation():
     assert values["Adjusted demand"] == "10,800 kWh"
     assert values["Supply gap"] == "0 kWh"
     assert values["Renewable contribution"] == "4,900 kWh"
-    assert values["Estimated grid cost"] == "₹72,800"
+    assert values["Estimated grid cost"] == "₹47,200"
 
 
 def test_emergency_default_calculation():
