@@ -28,12 +28,39 @@ domain = st.sidebar.selectbox("Select simulation", [
 st.sidebar.divider()
 st.sidebar.caption("Prototype v0.6")
 
-# Apply queued scenario inputs before Streamlit creates the widgets.
-# This avoids modifying widget state after the corresponding widget has been instantiated.
+# Validate restored values before assigning them to widget state.
+# Only known integer inputs within the sliders' ranges/steps are accepted.
+INPUT_RULES = {
+    "traffic_demand": (10, 100, 1), "traffic_capacity": (10, 120, 1),
+    "inventory_stock": (0, 5000, 1), "inventory_demand": (0, 5000, 1),
+    "log_orders": (1, 3000, 25), "log_vehicles": (1, 150, 1),
+    "log_capacity": (1, 150, 1), "log_distance": (1, 150, 1),
+    "log_cost": (1, 150, 1), "log_hours": (1, 24, 1),
+    "energy_demand": (100, 100000, 100), "energy_supply": (100, 100000, 100),
+    "energy_renewable": (0, 100, 1), "energy_reduction": (0, 60, 1),
+    "energy_tariff": (1, 50, 1), "em_incidents": (1, 1000, 1),
+    "em_teams": (1, 200, 1), "em_team_capacity": (1, 50, 1),
+    "em_response_time": (1, 180, 1), "em_resources": (1, 10000, 1),
+    "em_resources_each": (1, 50, 1),
+}
+
+DOMAIN_INPUT_KEYS = {
+    "Traffic & Transportation": ["traffic_demand", "traffic_capacity"],
+    "Business & Inventory": ["inventory_stock", "inventory_demand"],
+    "Logistics & Delivery": ["log_orders", "log_vehicles", "log_capacity", "log_distance", "log_cost", "log_hours"],
+    "Energy Management": ["energy_demand", "energy_supply", "energy_renewable", "energy_reduction", "energy_tariff"],
+    "Emergency Planning": ["em_incidents", "em_teams", "em_team_capacity", "em_response_time", "em_resources", "em_resources_each"],
+}
+
+# Apply only inputs belonging to the currently selected domain, before widgets exist.
 pending_inputs = st.session_state.pop("nexora_pending_inputs", None)
 if isinstance(pending_inputs, dict):
     for input_key, input_value in pending_inputs.items():
-        st.session_state[input_key] = input_value
+        rule = INPUT_RULES.get(input_key)
+        if input_key in DOMAIN_INPUT_KEYS[domain] and rule and type(input_value) is int:
+            minimum, maximum, step = rule[:3]
+            if minimum <= input_value <= maximum and (input_value - minimum) % step == 0:
+                st.session_state[input_key] = input_value
 
 st.title(domain)
 st.write("Change the inputs to explore a scenario. Results are illustrative planning estimates, not live operational predictions.")
@@ -159,27 +186,53 @@ from io import BytesIO
 
 SCENARIO_FILE = Path(__file__).parent / "saved_scenarios.json"
 
+SCENARIO_FILE_READ_ONLY = False
+
 def read_scenarios():
+    global SCENARIO_FILE_READ_ONLY
     try:
-        if SCENARIO_FILE.exists():
-            data = json.loads(SCENARIO_FILE.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError):
-        st.sidebar.warning("Saved scenarios file could not be read.")
-    return {}
+        if not SCENARIO_FILE.exists():
+            return {}
+        data = json.loads(SCENARIO_FILE.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("Scenario library must contain a JSON object.")
+        # Keep valid scenarios available, but pause writes if any record is
+        # malformed so saving cannot silently discard the original bad data.
+        valid_scenarios = {}
+        has_malformed_records = False
+        for name, item in data.items():
+            if (
+                isinstance(name, str)
+                and isinstance(item, dict)
+                and isinstance(item.get("domain"), str)
+                and isinstance(item.get("inputs"), dict)
+            ):
+                valid_scenarios[name] = item
+            else:
+                has_malformed_records = True
+
+        if has_malformed_records:
+            SCENARIO_FILE_READ_ONLY = True
+            st.sidebar.warning(
+                "Saved scenarios file contains invalid records. Valid scenarios remain available, "
+                "but local saving is paused to protect the original file."
+            )
+        return valid_scenarios
+    except (OSError, json.JSONDecodeError, ValueError):
+        # Do not let a later save replace a file that could not be read.
+        SCENARIO_FILE_READ_ONLY = True
+        st.sidebar.warning("Saved scenarios file is invalid or could not be read. Local saving is paused to protect the original file.")
+        return {}
 
 def write_scenarios(data):
-    SCENARIO_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    # Replace the library atomically to reduce the risk of a truncated JSON file.
+    temporary_file = SCENARIO_FILE.with_name(SCENARIO_FILE.name + ".tmp")
+    temporary_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    temporary_file.replace(SCENARIO_FILE)
 
 # Every slider uses an explicit key so a saved scenario can restore its inputs.
 scenario_store = read_scenarios()
-active_keys = {
-    "Traffic & Transportation": ["traffic_demand", "traffic_capacity"],
-    "Business & Inventory": ["inventory_stock", "inventory_demand"],
-    "Logistics & Delivery": ["log_orders", "log_vehicles", "log_capacity", "log_distance", "log_cost", "log_hours"],
-    "Energy Management": ["energy_demand", "energy_supply", "energy_renewable", "energy_reduction", "energy_tariff"],
-    "Emergency Planning": ["em_incidents", "em_teams", "em_team_capacity", "em_response_time", "em_resources", "em_resources_each"],
-}
+active_keys = DOMAIN_INPUT_KEYS
 current_keys = active_keys[domain]
 
 st.sidebar.divider()
@@ -189,7 +242,12 @@ saved_for_domain = {
     if item.get("domain") == domain
 }
 if saved_for_domain:
-    selected_saved = st.sidebar.selectbox("Saved scenarios", list(saved_for_domain.keys()), key="scenario_to_load")
+    selected_saved = st.sidebar.selectbox(
+        "Saved scenarios",
+        list(saved_for_domain.keys()),
+        format_func=lambda scenario_id: saved_for_domain[scenario_id].get("name", scenario_id),
+        key="scenario_to_load",
+    )
     if st.sidebar.button("Load selected scenario", use_container_width=True):
         st.session_state["nexora_pending_inputs"] = saved_for_domain[selected_saved].get("inputs", {})
         st.rerun()
@@ -199,11 +257,15 @@ else:
 scenario_name = st.text_input("Scenario name", placeholder="e.g. High demand - October")
 save_col, pdf_col = st.columns(2)
 if save_col.button("💾 Save current scenario", use_container_width=True):
-    if not scenario_name.strip():
+    if SCENARIO_FILE_READ_ONLY:
+        st.error("Local saving is paused because the existing scenario file could not be read. Back it up and repair it before saving again.")
+    elif not scenario_name.strip():
         st.warning("Enter a scenario name before saving.")
     else:
         snapshot = {key: st.session_state.get(key) for key in current_keys if key in st.session_state}
-        scenario_store[scenario_name.strip()] = {
+        scenario_id = f"{domain}::{scenario_name.strip()}"
+        scenario_store[scenario_id] = {
+            "name": scenario_name.strip(),
             "domain": domain,
             "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
             "inputs": snapshot,
@@ -244,8 +306,84 @@ def build_pdf_report():
         ("PADDING", (0, 0), (-1, -1), 8),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.whitesmoke, colors.white]),
     ]))
-    story.extend([report_table, Spacer(1, 16),
-        Paragraph("Note: Results are illustrative planning estimates and are not live operational predictions.", styles["Italic"])])
+
+    # Recalculate the same transparent indicators shown in the active module.
+    inputs = {key: st.session_state.get(key) for key in current_keys}
+    results_data = [["Calculated result", "Value"]]
+
+    def add_result(label, value):
+        results_data.append([label, str(value)])
+
+    if domain == "Traffic & Transportation":
+        demand = inputs["traffic_demand"]
+        capacity = inputs["traffic_capacity"]
+        add_result("Capacity utilization", f"{demand / capacity * 100:.1f}%")
+        add_result("Over-capacity gap", f"{max(0, demand - capacity)} percentage points")
+    elif domain == "Business & Inventory":
+        stock = inputs["inventory_stock"]
+        demand = inputs["inventory_demand"]
+        fulfilled = min(stock, demand)
+        add_result("Fulfilled demand", f"{fulfilled:,} units")
+        add_result("Demand fill rate", f"{(fulfilled / demand * 100 if demand else 100):.1f}%")
+        add_result("Shortage", f"{max(0, demand - stock):,} units")
+        add_result("Surplus", f"{max(0, stock - demand):,} units")
+    elif domain == "Logistics & Delivery":
+        orders = inputs["log_orders"]
+        vehicles = inputs["log_vehicles"]
+        capacity_each = inputs["log_capacity"]
+        fleet_capacity = vehicles * capacity_each
+        vehicles_needed = (orders + capacity_each - 1) // capacity_each
+        total_distance = orders * inputs["log_distance"]
+        total_cost = total_distance * inputs["log_cost"]
+        add_result("Fleet capacity", f"{fleet_capacity:,} orders/day")
+        add_result("Vehicles required", str(vehicles_needed))
+        add_result("Fleet utilization", f"{orders / fleet_capacity * 100:.1f}%")
+        add_result("Estimated total distance", f"{total_distance:,} km")
+        add_result("Estimated daily operating cost", f"₹{total_cost:,.0f}")
+    elif domain == "Energy Management":
+        demand = inputs["energy_demand"]
+        supply = inputs["energy_supply"]
+        renewable_share = inputs["energy_renewable"]
+        reduction = inputs["energy_reduction"]
+        adjusted = round(demand * (1 - reduction / 100))
+        renewable_available = round(supply * renewable_share / 100)
+        grid_available = max(0, supply - renewable_available)
+        renewable_used = min(adjusted, renewable_available)
+        grid_used = min(max(0, adjusted - renewable_used), grid_available)
+        shortage = max(0, adjusted - renewable_used - grid_used)
+        add_result("Adjusted demand", f"{adjusted:,} kWh")
+        add_result("Renewable energy used", f"{renewable_used:,} kWh")
+        add_result("Grid energy used", f"{grid_used:,} kWh")
+        add_result("Energy shortfall", f"{shortage:,} kWh")
+        add_result("Estimated grid cost", f"₹{grid_used * inputs['energy_tariff']:,.0f}")
+    elif domain == "Emergency Planning":
+        incidents = inputs["em_incidents"]
+        teams = inputs["em_teams"]
+        team_capacity = teams * inputs["em_team_capacity"]
+        resources_needed = incidents * inputs["em_resources_each"]
+        resource_coverage = min(100, inputs["em_resources"] / resources_needed * 100)
+        add_result("Team handling capacity", f"{team_capacity:,} incidents")
+        add_result("Uncovered incidents", f"{max(0, incidents - team_capacity):,}")
+        add_result("Team coverage", f"{min(100, team_capacity / incidents * 100):.1f}%")
+        add_result("Resource coverage", f"{resource_coverage:.1f}%")
+        add_result("Incidents per team", f"{incidents / teams:.1f}")
+
+    results_table = Table(results_data, colWidths=[260, 220])
+    results_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#203864")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+        ("PADDING", (0, 0), (-1, -1), 8),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.whitesmoke, colors.white]),
+    ]))
+    story.extend([
+        report_table,
+        Spacer(1, 14),
+        Paragraph("Calculated results", styles["Heading2"]),
+        results_table,
+        Spacer(1, 16),
+        Paragraph("Note: Results are illustrative planning estimates and are not live operational predictions.", styles["Italic"]),
+    ])
     doc.build(story)
     buffer.seek(0)
     return buffer.getvalue()
@@ -256,9 +394,20 @@ if pdf_col.button("📄 Prepare PDF report", use_container_width=True):
         st.error("PDF library missing. Run: pip install reportlab")
     else:
         st.session_state["nexora_pdf_report"] = pdf_bytes
+        st.session_state["nexora_pdf_report_domain"] = domain
+        st.session_state["nexora_pdf_report_inputs"] = {
+            key: st.session_state.get(key) for key in current_keys
+        }
         st.success("Your report is ready below.")
 
-if "nexora_pdf_report" in st.session_state:
+# A report is only offered while its domain and inputs still match the
+# current screen; otherwise users could download an outdated report by mistake.
+current_report_inputs = {key: st.session_state.get(key) for key in current_keys}
+report_is_current = (
+    st.session_state.get("nexora_pdf_report_domain") == domain
+    and st.session_state.get("nexora_pdf_report_inputs") == current_report_inputs
+)
+if report_is_current and "nexora_pdf_report" in st.session_state:
     st.download_button(
         "⬇️ Download simulation report",
         data=st.session_state["nexora_pdf_report"],
@@ -338,10 +487,11 @@ comparison_candidates = {
 }
 if len(comparison_candidates) >= 2:
     compare_names = list(comparison_candidates.keys())
+    display_scenario_name = lambda scenario_id: comparison_candidates[scenario_id].get("name", scenario_id)
     ca, cb = st.columns(2)
-    first_name = ca.selectbox("Scenario A", compare_names, key="v05_compare_a")
+    first_name = ca.selectbox("Scenario A", compare_names, format_func=display_scenario_name, key="v05_compare_a")
     second_options = [name for name in compare_names if name != first_name]
-    second_name = cb.selectbox("Scenario B", second_options, key="v05_compare_b")
+    second_name = cb.selectbox("Scenario B", second_options, format_func=display_scenario_name, key="v05_compare_b")
     first_inputs = comparison_candidates[first_name].get("inputs", {})
     second_inputs = comparison_candidates[second_name].get("inputs", {})
     compare_rows = []
@@ -372,7 +522,10 @@ def show_cloud_database_error(action, exc):
     if "42501" in error_text or "permission denied" in error_text.lower():
         st.sidebar.error(f"Cloud {action} blocked by Supabase permissions (42501). Check the scenarios table grants and RLS policies. See the Supabase setup SQL in README.md.")
     else:
-        st.sidebar.error(f"Cloud {action} failed: {error_text}")
+        st.sidebar.error(
+            f"Cloud {action} failed. Check your Supabase project URL/key, network connection, "
+            "table schema, and project status. Sensitive server details are hidden."
+        )
 
 supabase_url, supabase_anon_key = get_supabase_config()
 cloud_ready = bool(supabase_url and supabase_anon_key)
@@ -381,6 +534,13 @@ if "nexora_supabase" not in st.session_state:
     st.session_state["nexora_supabase"] = None
 if "nexora_cloud_user" not in st.session_state:
     st.session_state["nexora_cloud_user"] = None
+if "nexora_cloud_scenarios_user" not in st.session_state:
+    st.session_state["nexora_cloud_scenarios_user"] = None
+
+# Cloud scenario data must never leak between domains or signed-in accounts.
+if st.session_state.get("nexora_cloud_scenarios_domain") != domain:
+    st.session_state["nexora_cloud_scenarios"] = []
+    st.session_state["nexora_cloud_scenarios_domain"] = domain
 
 st.sidebar.divider()
 st.sidebar.subheader("☁️ Cloud Account")
@@ -412,16 +572,21 @@ else:
                         auth_result = supabase_client.auth.sign_in_with_password({"email": cloud_email.strip(), "password": cloud_password})
                         st.session_state["nexora_cloud_user"] = auth_result.user
                         st.rerun()
-                except Exception as exc:
-                    st.sidebar.error(f"Authentication failed: {exc}")
+                except Exception:
+                    st.sidebar.error("Authentication failed. Check the email/password and Supabase Auth settings.")
         else:
             cloud_user = st.session_state["nexora_cloud_user"]
+            if st.session_state.get("nexora_cloud_scenarios_user") != cloud_user.id:
+                st.session_state["nexora_cloud_scenarios"] = []
+                st.session_state["nexora_cloud_scenarios_user"] = cloud_user.id
             st.sidebar.success(f"Signed in: {cloud_user.email}")
             if st.sidebar.button("Sign out", use_container_width=True):
                 try:
                     supabase_client.auth.sign_out()
                 finally:
                     st.session_state["nexora_cloud_user"] = None
+                    st.session_state["nexora_cloud_scenarios"] = []
+                    st.session_state["nexora_cloud_scenarios_user"] = None
                     st.rerun()
 
             st.sidebar.caption("Cloud scenarios are private to your signed-in account.")
@@ -446,19 +611,24 @@ else:
                 try:
                     cloud_result = supabase_client.table("scenarios").select("id,name,domain,inputs,created_at").eq("user_id", cloud_user.id).eq("domain", domain).order("created_at", desc=True).execute()
                     st.session_state["nexora_cloud_scenarios"] = cloud_result.data or []
+                    st.session_state["nexora_cloud_scenarios_domain"] = domain
                 except Exception as exc:
                     show_cloud_database_error("scenario loading", exc)
 
             cloud_items = st.session_state.get("nexora_cloud_scenarios", [])
             if cloud_items:
-                cloud_labels = {f'{item["name"]} • {item.get("created_at", "")[:10]}': item for item in cloud_items}
+                cloud_labels = {
+                    f'{item.get("name", "Untitled")} • {item.get("created_at", "")[:10]} • #{item.get("id", index)}': item
+                    for index, item in enumerate(cloud_items)
+                }
                 cloud_choice = st.sidebar.selectbox("Cloud scenarios", list(cloud_labels.keys()), key="nexora_cloud_choice")
                 if st.sidebar.button("Load cloud scenario", use_container_width=True):
-                    st.session_state["nexora_pending_inputs"] = cloud_labels[cloud_choice].get("inputs", {})
+                    selected_inputs = cloud_labels[cloud_choice].get("inputs", {})
+                    st.session_state["nexora_pending_inputs"] = selected_inputs if isinstance(selected_inputs, dict) else {}
                     st.rerun()
             else:
                 st.sidebar.caption("No cloud scenarios loaded. Select Refresh cloud scenarios.")
     except ImportError:
         st.sidebar.warning("Install the Supabase client: pip install supabase")
-    except Exception as exc:
-        st.sidebar.error(f"Cloud connection error: {exc}")
+    except Exception:
+        st.sidebar.error("Could not connect to Supabase. Verify the project URL/key, network, and Supabase project status.")
