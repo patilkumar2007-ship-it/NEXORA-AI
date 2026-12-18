@@ -138,3 +138,33 @@ def test_invalid_scenario_file_is_preserved_and_saving_paused(tmp_path):
     assert scenario_file.read_text(encoding="utf-8") == original_content
     assert any("Local saving is paused" in item.value for item in app.sidebar.warning)
     assert any("Local saving is paused" in item.value for item in app.error)
+
+def test_malformed_scenario_record_is_preserved_and_saving_paused(tmp_path):
+    import json
+
+    app = isolated_app(tmp_path)
+    scenario_file = tmp_path / "saved_scenarios.json"
+    original_data = {
+        "Traffic & Transportation::Existing": {
+            "name": "Existing",
+            "domain": "Traffic & Transportation",
+            "saved_at": "2026-12-19 00:00",
+            "inputs": {"traffic_demand": 65, "traffic_capacity": 75},
+        },
+        "broken": "not a scenario record",
+    }
+    original_content = json.dumps(original_data)
+    scenario_file.write_text(original_content, encoding="utf-8")
+
+    app.run()
+    assert not app.exception, [exception.message for exception in app.exception]
+    assert any("Local saving is paused" in item.value for item in app.sidebar.warning)
+
+    app.text_input[0].set_value("Must not overwrite")
+    app.button[0].click()
+    app.run()
+
+    assert not app.exception, [exception.message for exception in app.exception]
+    assert scenario_file.read_text(encoding="utf-8") == original_content
+    assert any("Local saving is paused" in item.value for item in app.sidebar.warning)
+    assert any("Local saving is paused" in item.value for item in app.error)
