@@ -114,19 +114,20 @@ elif domain == "Logistics & Delivery":
     a,b,c = st.columns(3)
     orders = a.slider("Daily delivery orders",1,3000,500,step=25, key="log_orders")
     vehicles = b.slider("Available vehicles",1,150,20, key="log_vehicles")
-    capacity_each = c.slider("Deliveries per vehicle per day",1,150,30, key="log_capacity")
+    capacity_each = c.slider("Deliveries per vehicle per 8-hour day",1,150,30, key="log_capacity")
     d,e,f = st.columns(3)
     distance = d.slider("Average distance per delivery (km)",1,150,20, key="log_distance")
     cost_km = e.slider("Operating cost per km (₹)",1,150,18, key="log_cost")
-    hours = f.slider("Operating hours per vehicle",1,24,8, key="log_hours")
-    fleet_capacity = vehicles * capacity_each
-    vehicles_needed = (orders + capacity_each - 1) // capacity_each
+    hours = f.slider("Operating hours per vehicle per day",1,24,8, key="log_hours")
+    effective_capacity_each = max(1, round(capacity_each * hours / 8))
+    fleet_capacity = vehicles * effective_capacity_each
+    vehicles_needed = (orders + effective_capacity_each - 1) // effective_capacity_each
     utilization = round(orders/fleet_capacity*100) if fleet_capacity else 0
     total_distance = orders * distance
     total_cost = total_distance * cost_km
-    metrics([("Fleet capacity",f"{fleet_capacity:,} orders","Vehicles multiplied by daily capacity"),("Fleet utilization",f"{utilization}%","Orders divided by fleet capacity"),("Vehicles needed",str(vehicles_needed),"At the selected per-vehicle capacity"),("Estimated daily cost",f"₹{total_cost:,.0f}","Distance multiplied by cost per km")])
+    metrics([("Fleet capacity",f"{fleet_capacity:,} orders","Vehicles multiplied by effective daily capacity"),("Per-vehicle capacity",f"{effective_capacity_each:,} orders","Adjusted from an 8-hour baseline"),("Fleet utilization",f"{utilization}%","Orders divided by fleet capacity"),("Vehicles needed",str(vehicles_needed),"At the selected operating hours and capacity"),("Estimated daily cost",f"₹{total_cost:,.0f}","Distance multiplied by cost per km")])
     bar_chart(["Orders","Fleet capacity"],[orders,fleet_capacity],"Delivery demand vs fleet capacity","Deliveries")
-    comparison_table([{"Metric":"Daily orders","Value":orders},{"Metric":"Fleet capacity","Value":fleet_capacity},{"Metric":"Vehicles available","Value":vehicles},{"Metric":"Vehicles required","Value":vehicles_needed},{"Metric":"Total vehicle-kilometres (estimate)","Value":total_distance},{"Metric":"Estimated cost per order (₹)","Value":round(total_cost/orders,2)},{"Metric":"Working hours per vehicle","Value":hours}])
+    comparison_table([{"Metric":"Daily orders","Value":orders},{"Metric":"Fleet capacity","Value":fleet_capacity},{"Metric":"Effective deliveries per vehicle","Value":effective_capacity_each},{"Metric":"Vehicles available","Value":vehicles},{"Metric":"Vehicles required","Value":vehicles_needed},{"Metric":"Total vehicle-kilometres (estimate)","Value":total_distance},{"Metric":"Estimated cost per order (₹)","Value":round(total_cost/orders,2)},{"Metric":"Working hours per vehicle","Value":hours}])
     if orders > fleet_capacity: st.error(f"Fleet shortfall: {orders-fleet_capacity} orders. Add at least {vehicles_needed-vehicles} vehicle(s) at the selected capacity.")
     else: st.success("Available fleet capacity covers the selected order volume.")
     st.info("Planning idea: group nearby deliveries and optimize routes to reduce travel distance. Distance and cost are simplified estimates.")
@@ -331,10 +332,12 @@ def build_pdf_report():
         orders = inputs["log_orders"]
         vehicles = inputs["log_vehicles"]
         capacity_each = inputs["log_capacity"]
-        fleet_capacity = vehicles * capacity_each
-        vehicles_needed = (orders + capacity_each - 1) // capacity_each
+        effective_capacity_each = max(1, round(capacity_each * inputs["log_hours"] / 8))
+        fleet_capacity = vehicles * effective_capacity_each
+        vehicles_needed = (orders + effective_capacity_each - 1) // effective_capacity_each
         total_distance = orders * inputs["log_distance"]
         total_cost = total_distance * inputs["log_cost"]
+        add_result("Effective deliveries per vehicle", f"{effective_capacity_each:,} orders/day")
         add_result("Fleet capacity", f"{fleet_capacity:,} orders/day")
         add_result("Vehicles required", str(vehicles_needed))
         add_result("Fleet utilization", f"{orders / fleet_capacity * 100:.1f}%")
