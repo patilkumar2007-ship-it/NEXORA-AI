@@ -1,6 +1,9 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
+from datetime import datetime
+
+from tomtom_traffic import TomTomTrafficError, fetch_traffic_flow
 
 st.set_page_config(page_title="NEXORA AI", page_icon="🌐", layout="wide")
 
@@ -92,6 +95,37 @@ if domain == "Traffic & Transportation":
     comparison_table([{"Metric":"Demand (%)","Selected scenario":demand},{"Metric":"Capacity (%)","Selected scenario":capacity},{"Metric":"Overload (percentage points)","Selected scenario":gap}])
     if gap: st.error(f"Over capacity by {gap} percentage points. Consider traffic diversion or capacity improvements.")
     else: st.success("Demand is within the selected road capacity.")
+
+    st.divider()
+    st.subheader("🌐 Live traffic — Kolhapur, Maharashtra")
+    st.caption("TomTom Traffic Flow: checks the nearest road segment to the Kolhapur city-centre point (16.69167, 74.23333). This is a single road segment, not a city-wide traffic map.")
+    if st.button("Fetch live traffic from TomTom", key="tomtom_fetch_traffic"):
+        try:
+            tomtom_key = st.secrets["tomtom"]["api_key"]
+            if not tomtom_key:
+                raise TomTomTrafficError("TomTom API key is missing from Streamlit secrets.")
+            live_flow = fetch_traffic_flow(tomtom_key, 16.69167, 74.23333)
+            st.session_state["tomtom_live_flow"] = {
+                "data": live_flow,
+                "fetched_at": datetime.now().astimezone().strftime("%d %b %Y, %I:%M:%S %p %Z"),
+            }
+        except KeyError:
+            st.error("TomTom API key is not configured. Add [tomtom] api_key to .streamlit/secrets.toml.")
+        except TomTomTrafficError as exc:
+            st.error(f"TomTom traffic request failed: {exc}")
+    live_result = st.session_state.get("tomtom_live_flow")
+    if live_result:
+        flow = live_result["data"]
+        live_cols = st.columns(4)
+        live_cols[0].metric("Current speed", f"{flow['currentSpeed']} km/h")
+        live_cols[1].metric("Free-flow speed", f"{flow['freeFlowSpeed']} km/h")
+        live_cols[2].metric("Current travel time", f"{flow['currentTravelTime']} sec")
+        live_cols[3].metric("Free-flow travel time", f"{flow['freeFlowTravelTime']} sec")
+        st.caption(
+            f"Confidence: {flow['confidence']:.0%} • Road closure: "
+            f"{'Yes' if flow['roadClosure'] else 'No'} • Fetched: {live_result['fetched_at']} • Source: TomTom Traffic API"
+        )
+        st.caption("Live values describe only the nearest mapped road segment. TomTom coverage, API entitlement, and request limits apply.")
 
 elif domain == "Business & Inventory":
     st.subheader("📦 Inventory and demand planner")
