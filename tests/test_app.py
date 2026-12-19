@@ -72,6 +72,21 @@ def test_emergency_default_calculation():
     assert any("Capacity gap: 5 incident(s)" in item.value for item in app.warning)
 
 
+def test_logistics_capacity_scales_with_operating_hours():
+    app = run_app_for_domain("Logistics & Delivery")
+
+    # The selected per-vehicle capacity is based on an 8-hour operating day.
+    # Halving operating hours should halve effective daily fleet capacity.
+    app.slider[5].set_value(4)
+    app.run()
+
+    assert not app.exception, [exception.message for exception in app.exception]
+    values = metric_values(app)
+    assert values["Per-vehicle capacity"] == "15 orders"
+    assert values["Fleet capacity"] == "300 orders"
+    assert values["Vehicles needed"] == "34"
+
+
 def test_emergency_capacity_boundary():
     app = run_app_for_domain("Emergency Planning")
 
