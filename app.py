@@ -97,35 +97,65 @@ if domain == "Traffic & Transportation":
     else: st.success("Demand is within the selected road capacity.")
 
     st.divider()
-    st.subheader("🌐 Live traffic — Kolhapur, Maharashtra")
-    st.caption("TomTom Traffic Flow: checks the nearest road segment to the Kolhapur city-centre point (16.69167, 74.23333). This is a single road segment, not a city-wide traffic map.")
-    if st.button("Fetch live traffic from TomTom", key="tomtom_fetch_traffic"):
+    st.subheader("🌐 City-wide live traffic — Kolhapur")
+    st.caption(
+        "Live TomTom traffic-flow tiles across the Kolhapur urban map window. "
+        "The map is loaded on demand; traffic colours represent observed flow relative to free-flow speed. "
+        "Source: TomTom Traffic API • Map data: © OpenStreetMap contributors."
+    )
+    if st.button("Load Kolhapur live traffic map", key="tomtom_city_traffic"):
         try:
-            tomtom_key = st.secrets["tomtom"]["api_key"]
+            try:
+                tomtom_key = st.secrets["tomtom"]["api_key"]
+            except Exception:
+                tomtom_key = None
             if not tomtom_key:
-                raise TomTomTrafficError("TomTom API key is missing from Streamlit secrets.")
-            live_flow = fetch_traffic_flow(tomtom_key, 16.69167, 74.23333)
-            st.session_state["tomtom_live_flow"] = {
-                "data": live_flow,
-                "fetched_at": datetime.now().astimezone().strftime("%d %b %Y, %I:%M:%S %p %Z"),
-            }
-        except KeyError:
-            st.error("TomTom API key is not configured. Add [tomtom] api_key to .streamlit/secrets.toml.")
+                raise TomTomTrafficError(
+                    "TomTom key is not configured. Add [tomtom] api_key to .streamlit/secrets.toml."
+                )
+            with st.spinner("Loading live traffic tiles for Kolhapur..."):
+                from tomtom_traffic import fetch_city_traffic_tiles
+                import folium
+                from streamlit_folium import st_folium
+                from PIL import Image
+                from io import BytesIO
+
+                # Initial city-wide window includes the urban area and a small buffer.
+                city_bounds = (16.65, 74.17, 16.76, 74.31)  # south, west, north, east
+                tile_png, tile_bounds, tile_count = fetch_city_traffic_tiles(
+                    tomtom_key, city_bounds, zoom=13
+                )
+                traffic_map = folium.Map(
+                    location=[16.705, 74.24],
+                    zoom_start=12,
+                    tiles="OpenStreetMap",
+                    control_scale=True,
+                )
+                folium.raster_layers.ImageOverlay(
+                    image=Image.open(BytesIO(tile_png)),
+                    bounds=[[tile_bounds[0], tile_bounds[1]], [tile_bounds[2], tile_bounds[3]]],
+                    opacity=0.82,
+                    name="TomTom live traffic",
+                    interactive=False,
+                    cross_origin=False,
+                    zindex=2,
+                ).add_to(traffic_map)
+                folium.LayerControl(collapsed=False).add_to(traffic_map)
+                st.session_state["tomtom_city_traffic_map"] = traffic_map
+                st.session_state["tomtom_city_traffic_tiles"] = tile_count
+                st.session_state["tomtom_city_traffic_fetched_at"] = datetime.now().astimezone().strftime(
+                    "%d %b %Y, %I:%M:%S %p %Z"
+                )
         except TomTomTrafficError as exc:
-            st.error(f"TomTom traffic request failed: {exc}")
-    live_result = st.session_state.get("tomtom_live_flow")
-    if live_result:
-        flow = live_result["data"]
-        live_cols = st.columns(4)
-        live_cols[0].metric("Current speed", f"{flow['currentSpeed']} km/h")
-        live_cols[1].metric("Free-flow speed", f"{flow['freeFlowSpeed']} km/h")
-        live_cols[2].metric("Current travel time", f"{flow['currentTravelTime']} sec")
-        live_cols[3].metric("Free-flow travel time", f"{flow['freeFlowTravelTime']} sec")
+            st.error(f"TomTom city traffic request failed: {exc}")
+    if st.session_state.get("tomtom_city_traffic_map") is not None:
+        from streamlit_folium import st_folium
+        st_folium(st.session_state["tomtom_city_traffic_map"], width=None, height=620)
         st.caption(
-            f"Confidence: {flow['confidence']:.0%} • Road closure: "
-            f"{'Yes' if flow['roadClosure'] else 'No'} • Fetched: {live_result['fetched_at']} • Source: TomTom Traffic API"
+            f"Loaded {st.session_state['tomtom_city_traffic_tiles']} live traffic tiles • "
+            f"Fetched: {st.session_state['tomtom_city_traffic_fetched_at']} • "
+            "Refresh manually to request updated traffic. No synthetic traffic values are used."
         )
-        st.caption("Live values describe only the nearest mapped road segment. TomTom coverage, API entitlement, and request limits apply.")
 
 elif domain == "Business & Inventory":
     st.subheader("📦 Inventory and demand planner")
