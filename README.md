@@ -28,6 +28,17 @@ python -m pip install -r requirements.txt
 streamlit run app.py
 ```
 
+## Live traffic data (TomTom)
+
+The Traffic & Transportation module can fetch live Flow Segment Data for a single road segment near the Kolhapur city-centre reference point. Add your TomTom Traffic API key locally to `.streamlit/secrets.toml`:
+
+```toml
+[tomtom]
+api_key = "YOUR_TOMTOM_TRAFFIC_API_KEY"
+```
+
+The key is read server-side and must never be committed. The live panel reports the nearest road segment's current/free-flow speed, travel times, confidence, road-closure flag, and fetch time. It is not a city-wide traffic view or a route ETA. Availability and quotas depend on the TomTom account and API entitlement.
+
 ## Optional Supabase cloud sync
 Add the Supabase project URL and public anon/publishable key to `.streamlit/secrets.toml`:
 
