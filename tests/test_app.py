@@ -214,3 +214,18 @@ def test_saved_scenario_comparison_shows_calculated_outcomes(tmp_path):
     assert overload["Scenario A"] == 0
     assert overload["Scenario B"] == 15
 
+
+
+def test_emergency_response_time_target_is_compared_without_prediction():
+    app = run_app_for_domain("Emergency Planning")
+
+    assert any("meets the selected target" in item.value for item in app.success)
+    assert app.session_state["em_response_time"] == 25
+    assert app.session_state["em_response_target"] == 30
+
+    target_slider = next(item for item in app.slider if item.label == "Response-time target (minutes)")
+    target_slider.set_value(20)
+    app.run()
+
+    assert not app.exception, [exception.message for exception in app.exception]
+    assert any("5 minute(s) above the selected target" in item.value for item in app.warning)
