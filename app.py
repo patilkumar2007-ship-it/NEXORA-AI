@@ -3,7 +3,7 @@ import pandas as pd
 import plotly.express as px
 from datetime import datetime
 
-from tomtom_traffic import TomTomTrafficError, fetch_traffic_flow
+from tomtom_traffic import TomTomTrafficError
 
 st.set_page_config(page_title="NEXORA AI", page_icon="🌐", layout="wide")
 
