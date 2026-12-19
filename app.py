@@ -116,7 +116,6 @@ if domain == "Traffic & Transportation":
             with st.spinner("Loading live traffic tiles for Kolhapur..."):
                 from tomtom_traffic import fetch_city_traffic_tiles
                 import folium
-                from streamlit_folium import st_folium
                 import base64
                 from io import BytesIO
 
@@ -149,8 +148,13 @@ if domain == "Traffic & Transportation":
         except TomTomTrafficError as exc:
             st.error(f"TomTom city traffic request failed: {exc}")
     if st.session_state.get("tomtom_city_traffic_map") is not None:
-        from streamlit_folium import st_folium
-        st_folium(st.session_state["tomtom_city_traffic_map"], width=None, height=620)
+        # Render Folium as HTML in an iframe, avoiding streamlit-folium callback reruns.
+        import streamlit.components.v1 as components
+        components.html(
+            st.session_state["tomtom_city_traffic_map"].get_root().render(),
+            height=620,
+            scrolling=False,
+        )
         st.caption(
             f"Loaded {st.session_state['tomtom_city_traffic_tiles']} live traffic tiles • "
             f"Fetched: {st.session_state['tomtom_city_traffic_fetched_at']} • "
