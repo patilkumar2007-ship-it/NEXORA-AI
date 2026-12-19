@@ -140,18 +140,21 @@ if domain == "Traffic & Transportation":
                     zindex=2,
                 ).add_to(traffic_map)
                 folium.LayerControl(collapsed=False).add_to(traffic_map)
-                st.session_state["tomtom_city_traffic_map"] = traffic_map
+                # Render the Folium document once; keep immutable HTML in session state.
+                # Re-rendering a retained Folium object across Streamlit reruns can duplicate JS declarations.
+                st.session_state["tomtom_city_traffic_html"] = traffic_map.get_root().render()
+                st.session_state.pop("tomtom_city_traffic_map", None)
                 st.session_state["tomtom_city_traffic_tiles"] = tile_count
                 st.session_state["tomtom_city_traffic_fetched_at"] = datetime.now().astimezone().strftime(
                     "%d %b %Y, %I:%M:%S %p %Z"
                 )
         except TomTomTrafficError as exc:
             st.error(f"TomTom city traffic request failed: {exc}")
-    if st.session_state.get("tomtom_city_traffic_map") is not None:
-        # Render Folium as HTML in an iframe, avoiding streamlit-folium callback reruns.
+    if st.session_state.get("tomtom_city_traffic_html"):
+        # Display the pre-rendered, immutable Folium HTML to avoid rebuilding its JS.
         import streamlit.components.v1 as components
         components.html(
-            st.session_state["tomtom_city_traffic_map"].get_root().render(),
+            st.session_state["tomtom_city_traffic_html"],
             height=620,
             scrolling=False,
         )
