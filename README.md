@@ -28,6 +28,17 @@ python -m pip install -r requirements.txt
 streamlit run app.py
 ```
 
+## Live traffic data (TomTom)
+
+The Traffic & Transportation module includes an on-demand city-wide live traffic map for Kolhapur using TomTom Orbis Raster Flow Tiles. The initial urban coverage window is bounded by 16.65–16.76° N and 74.17–74.31° E, with a small surrounding buffer. Add your TomTom Traffic API key locally to `.streamlit/secrets.toml`:
+
+```toml
+[tomtom]
+api_key = "YOUR_TOMTOM_TRAFFIC_API_KEY"
+```
+
+Traffic tiles are fetched server-side using the `TomTom-Api-Key` header; the key is not placed in browser-visible tile URLs. The map loads only when requested and refreshes only on another user click to limit API usage. It overlays TomTom's live flow raster on OpenStreetMap and reports the tile count and fetch time. It is a traffic-flow visualization, not an official municipal-boundary map, guaranteed coverage of every lane, or a route ETA. TomTom documents the Orbis v2 Traffic API under its Freemium offering; actual availability and request limits depend on the API key's entitlement and account quota. Never commit the key.
+
 ## Optional Supabase cloud sync
 Add the Supabase project URL and public anon/publishable key to `.streamlit/secrets.toml`:
 

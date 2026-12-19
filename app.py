@@ -1,6 +1,9 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
+from datetime import datetime
+
+from tomtom_traffic import TomTomTrafficError
 
 st.set_page_config(page_title="NEXORA AI", page_icon="🌐", layout="wide")
 
@@ -92,6 +95,74 @@ if domain == "Traffic & Transportation":
     comparison_table([{"Metric":"Demand (%)","Selected scenario":demand},{"Metric":"Capacity (%)","Selected scenario":capacity},{"Metric":"Overload (percentage points)","Selected scenario":gap}])
     if gap: st.error(f"Over capacity by {gap} percentage points. Consider traffic diversion or capacity improvements.")
     else: st.success("Demand is within the selected road capacity.")
+
+    st.divider()
+    st.subheader("🌐 City-wide live traffic — Kolhapur")
+    st.caption(
+        "Live TomTom traffic-flow tiles across the Kolhapur urban map window. "
+        "The map is loaded on demand; traffic colours represent observed flow relative to free-flow speed. "
+        "Source: TomTom Traffic API • Map data: © OpenStreetMap contributors."
+    )
+    if st.button("Load Kolhapur live traffic map", key="tomtom_city_traffic"):
+        try:
+            try:
+                tomtom_key = st.secrets["tomtom"]["api_key"]
+            except Exception:
+                tomtom_key = None
+            if not tomtom_key:
+                raise TomTomTrafficError(
+                    "TomTom key is not configured. Add [tomtom] api_key to .streamlit/secrets.toml."
+                )
+            with st.spinner("Loading live traffic tiles for Kolhapur..."):
+                from tomtom_traffic import fetch_city_traffic_tiles
+                import folium
+                import base64
+                from io import BytesIO
+
+                # Initial city-wide window includes the urban area and a small buffer.
+                city_bounds = (16.65, 74.17, 16.76, 74.31)  # south, west, north, east
+                tile_png, tile_bounds, tile_count = fetch_city_traffic_tiles(
+                    tomtom_key, city_bounds, zoom=13
+                )
+                traffic_map = folium.Map(
+                    location=[16.705, 74.24],
+                    zoom_start=12,
+                    tiles="OpenStreetMap",
+                    control_scale=True,
+                )
+                folium.raster_layers.ImageOverlay(
+                    image=f"data:image/png;base64,{base64.b64encode(tile_png).decode('ascii')}",
+                    bounds=[[tile_bounds[0], tile_bounds[1]], [tile_bounds[2], tile_bounds[3]]],
+                    opacity=0.82,
+                    name="TomTom live traffic",
+                    interactive=False,
+                    cross_origin=False,
+                    zindex=2,
+                ).add_to(traffic_map)
+                folium.LayerControl(collapsed=False).add_to(traffic_map)
+                # Render the Folium document once; keep immutable HTML in session state.
+                # Re-rendering a retained Folium object across Streamlit reruns can duplicate JS declarations.
+                st.session_state["tomtom_city_traffic_html"] = traffic_map.get_root().render()
+                st.session_state.pop("tomtom_city_traffic_map", None)
+                st.session_state["tomtom_city_traffic_tiles"] = tile_count
+                st.session_state["tomtom_city_traffic_fetched_at"] = datetime.now().astimezone().strftime(
+                    "%d %b %Y, %I:%M:%S %p %Z"
+                )
+        except TomTomTrafficError as exc:
+            st.error(f"TomTom city traffic request failed: {exc}")
+    if st.session_state.get("tomtom_city_traffic_html"):
+        # Display the pre-rendered, immutable Folium HTML to avoid rebuilding its JS.
+        import streamlit.components.v1 as components
+        components.html(
+            st.session_state["tomtom_city_traffic_html"],
+            height=620,
+            scrolling=False,
+        )
+        st.caption(
+            f"Loaded {st.session_state['tomtom_city_traffic_tiles']} live traffic tiles • "
+            f"Fetched: {st.session_state['tomtom_city_traffic_fetched_at']} • "
+            "Refresh manually to request updated traffic. No synthetic traffic values are used."
+        )
 
 elif domain == "Business & Inventory":
     st.subheader("📦 Inventory and demand planner")
