@@ -563,9 +563,30 @@ if len(comparison_candidates) >= 2:
             "Scenario A": first_inputs.get(input_key, "—"),
             "Scenario B": second_inputs.get(input_key, "—"),
         })
+    st.markdown("**Input comparison**")
     st.dataframe(pd.DataFrame(compare_rows), use_container_width=True, hide_index=True)
+
+    first_outcomes = calculate_scenario_outcomes(domain, first_inputs)
+    second_outcomes = calculate_scenario_outcomes(domain, second_inputs)
+    if first_outcomes and second_outcomes:
+        outcome_rows = []
+        for metric_name in first_outcomes:
+            value_a = first_outcomes[metric_name]
+            value_b = second_outcomes.get(metric_name, "—")
+            delta = round(value_b - value_a, 2) if isinstance(value_a, (int, float)) and isinstance(value_b, (int, float)) else "—"
+            outcome_rows.append({
+                "Calculated outcome": metric_name,
+                "Scenario A": value_a,
+                "Scenario B": value_b,
+                "Change (B − A)": delta,
+            })
+        st.markdown("**Calculated outcome comparison**")
+        st.dataframe(pd.DataFrame(outcome_rows), use_container_width=True, hide_index=True)
+        st.caption("Change is Scenario B minus Scenario A. These are illustrative calculations from saved inputs, not live forecasts.")
+    else:
+        st.warning("One or both saved scenarios contain missing or invalid inputs. Re-save them from the active module before comparing outcomes.")
 else:
-    st.caption("Save at least two scenarios in this module to compare their inputs here.")
+    st.caption("Save at least two scenarios in this module to compare their inputs and calculated outcomes.")
 
 st.caption("v0.5 | Decision-support prototype • Validate assumptions before real-world use.")
 
