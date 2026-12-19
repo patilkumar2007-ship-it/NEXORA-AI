@@ -117,7 +117,7 @@ if domain == "Traffic & Transportation":
                 from tomtom_traffic import fetch_city_traffic_tiles
                 import folium
                 from streamlit_folium import st_folium
-                from PIL import Image
+                import base64
                 from io import BytesIO
 
                 # Initial city-wide window includes the urban area and a small buffer.
@@ -132,7 +132,7 @@ if domain == "Traffic & Transportation":
                     control_scale=True,
                 )
                 folium.raster_layers.ImageOverlay(
-                    image=Image.open(BytesIO(tile_png)),
+                    image=f"data:image/png;base64,{base64.b64encode(tile_png).decode('ascii')}",
                     bounds=[[tile_bounds[0], tile_bounds[1]], [tile_bounds[2], tile_bounds[3]]],
                     opacity=0.82,
                     name="TomTom live traffic",
