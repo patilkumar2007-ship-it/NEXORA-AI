@@ -77,11 +77,11 @@ def bar_chart(labels, values, title, y_title):
     frame = pd.DataFrame({"Category": labels, "Value": values})
     fig = px.bar(frame, x="Category", y="Value", color="Category", title=title)
     fig.update_layout(showlegend=False, yaxis_title=y_title, xaxis_title="")
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
 def comparison_table(rows):
     st.subheader("Scenario breakdown")
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
 if domain == "Traffic & Transportation":
     st.subheader("🚦 Traffic capacity planner")
@@ -326,7 +326,7 @@ if saved_for_domain:
         format_func=lambda scenario_id: saved_for_domain[scenario_id].get("name", scenario_id),
         key="scenario_to_load",
     )
-    if st.sidebar.button("Load selected scenario", use_container_width=True):
+    if st.sidebar.button("Load selected scenario", width="stretch"):
         st.session_state["nexora_pending_inputs"] = saved_for_domain[selected_saved].get("inputs", {})
         st.rerun()
 else:
@@ -334,7 +334,7 @@ else:
 
 scenario_name = st.text_input("Scenario name", placeholder="e.g. High demand - October")
 save_col, pdf_col = st.columns(2)
-if save_col.button("💾 Save current scenario", use_container_width=True):
+if save_col.button("💾 Save current scenario", width="stretch"):
     if SCENARIO_FILE_READ_ONLY:
         st.error("Local saving is paused because the existing scenario file could not be read. Back it up and repair it before saving again.")
     elif not scenario_name.strip():
@@ -472,7 +472,7 @@ def build_pdf_report():
     buffer.seek(0)
     return buffer.getvalue()
 
-if pdf_col.button("📄 Prepare PDF report", use_container_width=True):
+if pdf_col.button("📄 Prepare PDF report", width="stretch"):
     pdf_bytes = build_pdf_report()
     if pdf_bytes is None:
         st.error("PDF library missing. Run: pip install reportlab")
@@ -497,7 +497,7 @@ if report_is_current and "nexora_pdf_report" in st.session_state:
         data=st.session_state["nexora_pdf_report"],
         file_name=f"nexora_{domain.lower().replace(' & ', '_').replace(' ', '_')}_report.pdf",
         mime="application/pdf",
-        use_container_width=True,
+        width="stretch",
     )
 
 st.divider()
@@ -648,7 +648,7 @@ if len(comparison_candidates) >= 2:
             "Scenario B": second_inputs.get(input_key, "—"),
         })
     st.markdown("**Input comparison**")
-    st.dataframe(pd.DataFrame(compare_rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(compare_rows), width="stretch", hide_index=True)
 
     first_outcomes = calculate_scenario_outcomes(domain, first_inputs)
     second_outcomes = calculate_scenario_outcomes(domain, second_inputs)
@@ -665,7 +665,7 @@ if len(comparison_candidates) >= 2:
                 "Change (B − A)": delta,
             })
         st.markdown("**Calculated outcome comparison**")
-        st.dataframe(pd.DataFrame(outcome_rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(outcome_rows), width="stretch", hide_index=True)
         st.caption("Change is Scenario B minus Scenario A. These are illustrative calculations from saved inputs, not live forecasts.")
     else:
         st.warning("One or both saved scenarios contain missing or invalid inputs. Re-save them from the active module before comparing outcomes.")
@@ -747,7 +747,7 @@ else:
                 st.session_state["nexora_cloud_scenarios"] = []
                 st.session_state["nexora_cloud_scenarios_user"] = cloud_user.id
             st.sidebar.success(f"Signed in: {cloud_user.email}")
-            if st.sidebar.button("Sign out", use_container_width=True):
+            if st.sidebar.button("Sign out", width="stretch"):
                 try:
                     supabase_client.auth.sign_out()
                 finally:
@@ -757,7 +757,7 @@ else:
                     st.rerun()
 
             st.sidebar.caption("Cloud scenarios are private to your signed-in account.")
-            if st.sidebar.button("☁️ Save current scenario to cloud", use_container_width=True):
+            if st.sidebar.button("☁️ Save current scenario to cloud", width="stretch"):
                 if not scenario_name.strip():
                     st.sidebar.warning("Enter a scenario name above first.")
                 else:
@@ -774,7 +774,7 @@ else:
                     except Exception as exc:
                         show_cloud_database_error("save", exc)
 
-            if st.sidebar.button("☁️ Refresh cloud scenarios", use_container_width=True):
+            if st.sidebar.button("☁️ Refresh cloud scenarios", width="stretch"):
                 try:
                     cloud_result = supabase_client.table("scenarios").select("id,name,domain,inputs,created_at").eq("user_id", cloud_user.id).eq("domain", domain).order("created_at", desc=True).execute()
                     st.session_state["nexora_cloud_scenarios"] = cloud_result.data or []
@@ -789,7 +789,7 @@ else:
                     for index, item in enumerate(cloud_items)
                 }
                 cloud_choice = st.sidebar.selectbox("Cloud scenarios", list(cloud_labels.keys()), key="nexora_cloud_choice")
-                if st.sidebar.button("Load cloud scenario", use_container_width=True):
+                if st.sidebar.button("Load cloud scenario", width="stretch"):
                     selected_inputs = cloud_labels[cloud_choice].get("inputs", {})
                     st.session_state["nexora_pending_inputs"] = selected_inputs if isinstance(selected_inputs, dict) else {}
                     st.rerun()
