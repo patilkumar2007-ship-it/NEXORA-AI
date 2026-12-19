@@ -426,6 +426,65 @@ left.caption("Multi-Domain Scenario Simulation Platform")
 right.caption("Prototype v0.6 | Cloud-ready decision intelligence")
 
 
+def calculate_scenario_outcomes(domain_name, inputs):
+    """Return comparable numeric outcomes using the same transparent rules as each module."""
+    try:
+        if domain_name == "Traffic & Transportation":
+            demand, capacity = inputs["traffic_demand"], inputs["traffic_capacity"]
+            return {
+                "Capacity utilization (%)": round(demand / capacity * 100),
+                "Over-capacity gap (percentage points)": max(0, demand - capacity),
+            }
+        if domain_name == "Business & Inventory":
+            stock, demand = inputs["inventory_stock"], inputs["inventory_demand"]
+            fulfilled = min(stock, demand)
+            return {
+                "Fulfilled demand (units)": fulfilled,
+                "Demand fill rate (%)": round(fulfilled / demand * 100) if demand else 100,
+                "Shortage (units)": max(0, demand - stock),
+                "Surplus (units)": max(0, stock - demand),
+            }
+        if domain_name == "Logistics & Delivery":
+            orders, vehicles = inputs["log_orders"], inputs["log_vehicles"]
+            per_vehicle = max(1, round(inputs["log_capacity"] * inputs["log_hours"] / 8))
+            fleet_capacity = vehicles * per_vehicle
+            return {
+                "Effective deliveries per vehicle": per_vehicle,
+                "Fleet capacity (orders)": fleet_capacity,
+                "Vehicles required": (orders + per_vehicle - 1) // per_vehicle,
+                "Fleet utilization (%)": round(orders / fleet_capacity * 100),
+                "Estimated daily cost (₹)": orders * inputs["log_distance"] * inputs["log_cost"],
+            }
+        if domain_name == "Energy Management":
+            demand, supply = inputs["energy_demand"], inputs["energy_supply"]
+            adjusted = round(demand * (1 - inputs["energy_reduction"] / 100))
+            renewable_available = round(supply * inputs["energy_renewable"] / 100)
+            grid_available = max(0, supply - renewable_available)
+            renewable_used = min(adjusted, renewable_available)
+            grid_used = min(max(0, adjusted - renewable_used), grid_available)
+            return {
+                "Adjusted demand (kWh)": adjusted,
+                "Renewable energy used (kWh)": renewable_used,
+                "Grid energy used (kWh)": grid_used,
+                "Energy shortfall (kWh)": max(0, adjusted - renewable_used - grid_used),
+                "Estimated grid cost (₹)": grid_used * inputs["energy_tariff"],
+            }
+        if domain_name == "Emergency Planning":
+            incidents, teams = inputs["em_incidents"], inputs["em_teams"]
+            capacity = teams * inputs["em_team_capacity"]
+            resources_needed = incidents * inputs["em_resources_each"]
+            return {
+                "Team handling capacity": capacity,
+                "Uncovered incidents": max(0, incidents - capacity),
+                "Team coverage (%)": min(100, round(capacity / incidents * 100)),
+                "Resource coverage (%)": min(100, round(inputs["em_resources"] / resources_needed * 100)),
+                "Incidents per team": round(incidents / teams, 1),
+            }
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return {}
+    return {}
+
+
 # --- v0.5: Decision intelligence dashboard, recommendations and comparison ---
 st.divider()
 st.header("📊 NEXORA AI | Decision Intelligence")
