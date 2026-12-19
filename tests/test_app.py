@@ -182,3 +182,35 @@ def test_malformed_scenario_record_is_preserved_and_saving_paused(tmp_path):
     assert not app.exception, [exception.message for exception in app.exception]
     assert scenario_file.read_text(encoding="utf-8") == original_content
     assert any("Local saving is paused" in item.value for item in app.error)
+
+def test_saved_scenario_comparison_shows_calculated_outcomes(tmp_path):
+    import json
+
+    app = isolated_app(tmp_path)
+    scenario_file = tmp_path / "saved_scenarios.json"
+    scenario_file.write_text(json.dumps({
+        "Traffic & Transportation::Baseline": {
+            "name": "Baseline",
+            "domain": "Traffic & Transportation",
+            "inputs": {"traffic_demand": 60, "traffic_capacity": 80},
+        },
+        "Traffic & Transportation::Peak": {
+            "name": "Peak",
+            "domain": "Traffic & Transportation",
+            "inputs": {"traffic_demand": 90, "traffic_capacity": 75},
+        },
+    }), encoding="utf-8")
+
+    app.run()
+    assert not app.exception, [exception.message for exception in app.exception]
+    assert len(app.dataframe) >= 2
+    outcomes = app.dataframe[-1].value
+    assert "Calculated outcome" in outcomes.columns
+    utilization = outcomes[outcomes["Calculated outcome"] == "Capacity utilization (%)"].iloc[0]
+    assert utilization["Scenario A"] == 75
+    assert utilization["Scenario B"] == 120
+    assert utilization["Change (B − A)"] == 45
+    overload = outcomes[outcomes["Calculated outcome"] == "Over-capacity gap (percentage points)"].iloc[0]
+    assert overload["Scenario A"] == 0
+    assert overload["Scenario B"] == 15
+
