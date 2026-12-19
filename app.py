@@ -40,7 +40,7 @@ INPUT_RULES = {
     "energy_renewable": (0, 100, 1), "energy_reduction": (0, 60, 1),
     "energy_tariff": (1, 50, 1), "em_incidents": (1, 1000, 1),
     "em_teams": (1, 200, 1), "em_team_capacity": (1, 50, 1),
-    "em_response_time": (1, 180, 1), "em_resources": (1, 10000, 1),
+    "em_response_time": (1, 180, 1), "em_response_target": (1, 180, 1), "em_resources": (1, 10000, 1),
     "em_resources_each": (1, 50, 1),
 }
 
@@ -49,7 +49,7 @@ DOMAIN_INPUT_KEYS = {
     "Business & Inventory": ["inventory_stock", "inventory_demand"],
     "Logistics & Delivery": ["log_orders", "log_vehicles", "log_capacity", "log_distance", "log_cost", "log_hours"],
     "Energy Management": ["energy_demand", "energy_supply", "energy_renewable", "energy_reduction", "energy_tariff"],
-    "Emergency Planning": ["em_incidents", "em_teams", "em_team_capacity", "em_response_time", "em_resources", "em_resources_each"],
+    "Emergency Planning": ["em_incidents", "em_teams", "em_team_capacity", "em_response_time", "em_response_target", "em_resources", "em_resources_each"],
 }
 
 # Apply only inputs belonging to the currently selected domain, before widgets exist.
@@ -163,6 +163,7 @@ elif domain == "Emergency Planning":
     team_capacity = c.slider("Incidents handled per team",1,50,5, key="em_team_capacity")
     d,e,f = st.columns(3)
     response_time = d.slider("Average response time (minutes)",1,180,25, key="em_response_time")
+    response_target = st.slider("Response-time target (minutes)",1,180,30, key="em_response_target", help="A planning threshold entered by you; it is not a predicted or guaranteed response time.")
     resources = e.slider("Available resource units",1,10000,300, key="em_resources")
     resources_each = f.slider("Resource units needed per incident",1,50,3, key="em_resources_each")
     capacity = teams*team_capacity
@@ -171,9 +172,14 @@ elif domain == "Emergency Planning":
     needed_resources = incidents*resources_each
     resource_coverage = min(100,round(resources/needed_resources*100)) if needed_resources else 100
     workload = round(incidents/teams,1)
-    metrics([("Incident demand",str(incidents),"Expected incidents"),("Team capacity",str(capacity),"Teams multiplied by handling capacity"),("Team coverage",f"{team_coverage}%","Share of incidents within team capacity"),("Resource coverage",f"{resource_coverage}%","Available resources divided by requirement")])
+    response_gap = response_time - response_target
+    metrics([("Incident demand",str(incidents),"Expected incidents"),("Team capacity",str(capacity),"Teams multiplied by handling capacity"),("Team coverage",f"{team_coverage}%","Share of incidents within team capacity"),("Resource coverage",f"{resource_coverage}%","Available resources divided by requirement"),("Response-time target", "Met" if response_gap <= 0 else "Missed", "Entered average response time compared with your target")])
     bar_chart(["Incident demand","Team capacity"],[incidents,capacity],"Emergency demand vs response capacity","Incidents")
-    comparison_table([{"Metric":"Expected incidents","Value":incidents},{"Metric":"Available teams","Value":teams},{"Metric":"Incidents per team","Value":workload},{"Metric":"Uncovered incidents","Value":uncovered},{"Metric":"Average response time (minutes)","Value":response_time},{"Metric":"Resources required","Value":needed_resources},{"Metric":"Resources available","Value":resources}])
+    comparison_table([{"Metric":"Expected incidents","Value":incidents},{"Metric":"Available teams","Value":teams},{"Metric":"Incidents per team","Value":workload},{"Metric":"Uncovered incidents","Value":uncovered},{"Metric":"Average response time (minutes)","Value":response_time},{"Metric":"Response-time target (minutes)","Value":response_target},{"Metric":"Response-time gap (minutes; positive means over target)","Value":response_gap},{"Metric":"Resources required","Value":needed_resources},{"Metric":"Resources available","Value":resources}])
+    if response_gap <= 0:
+        st.success(f"Entered average response time ({response_time} min) meets the selected target ({response_target} min).")
+    else:
+        st.warning(f"Entered average response time is {response_gap} minute(s) above the selected target. Review the plan; this is not a prediction.")
     if uncovered or resource_coverage < 100: st.warning(f"Capacity gap: {uncovered} incident(s) exceed team capacity; resource coverage is {resource_coverage}%. Consider additional teams and reserve supplies.")
     else: st.success("Selected teams and resources cover the scenario.")
     st.info("Planning idea: stage teams near risk zones and maintain reserve supplies. This is a simulation, not a live emergency dispatch system.")
@@ -370,6 +376,10 @@ def build_pdf_report():
         add_result("Team coverage", f"{min(100, team_capacity / incidents * 100):.1f}%")
         add_result("Resource coverage", f"{resource_coverage:.1f}%")
         add_result("Incidents per team", f"{incidents / teams:.1f}")
+        add_result("Average response time", f"{inputs['em_response_time']} minutes")
+        add_result("Response-time target", f"{inputs['em_response_target']} minutes")
+        response_gap = inputs["em_response_time"] - inputs["em_response_target"]
+        add_result("Response-time target status", "Met" if response_gap <= 0 else f"Missed by {response_gap} minutes")
 
     results_table = Table(results_data, colWidths=[260, 220])
     results_table.setStyle(TableStyle([
@@ -479,6 +489,9 @@ def calculate_scenario_outcomes(domain_name, inputs):
                 "Team coverage (%)": min(100, round(capacity / incidents * 100)),
                 "Resource coverage (%)": min(100, round(inputs["em_resources"] / resources_needed * 100)),
                 "Incidents per team": round(incidents / teams, 1),
+                "Average response time (minutes)": inputs["em_response_time"],
+                "Response-time target (minutes)": inputs["em_response_target"],
+                "Response-time gap (minutes; positive means over target)": inputs["em_response_time"] - inputs["em_response_target"],
             }
     except (KeyError, TypeError, ValueError, ZeroDivisionError):
         return {}
