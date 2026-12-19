@@ -69,3 +69,44 @@ def test_fetch_traffic_flow_does_not_leak_key_on_http_error(monkeypatch):
 
     assert "private-secret" not in str(exc.value)
     assert "403" in str(exc.value)
+
+
+
+def test_fetch_city_traffic_tiles_stitches_one_tile(monkeypatch):
+    from io import BytesIO
+    from PIL import Image
+
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["headers"] = dict(request.header_items())
+        captured["timeout"] = timeout
+        tile = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+        buffer = BytesIO()
+        tile.save(buffer, format="PNG")
+        return FakeResponseBytes(buffer.getvalue())
+
+    class FakeResponseBytes(FakeResponse):
+        def read(self):
+            return self.payload
+
+    monkeypatch.setattr(tomtom_traffic, "urlopen", fake_urlopen)
+    image_bytes, bounds, tile_count = tomtom_traffic.fetch_city_traffic_tiles(
+        "private-key", (16.70, 74.23, 16.701, 74.231), zoom=13
+    )
+
+    assert tile_count == 1
+    assert len(bounds) == 4
+    assert Image.open(BytesIO(image_bytes)).size == (256, 256)
+    assert "/maps/orbis/traffic/flow/raster/tile/13/" in captured["url"]
+    assert "apiVersion=2" in captured["url"]
+    assert captured["headers"].get("Tomtom-api-key") == "private-key"
+    assert "private-key" not in captured["url"]
+
+
+def test_fetch_city_traffic_tiles_rejects_large_area():
+    with pytest.raises(TomTomTrafficError, match="too large"):
+        tomtom_traffic.fetch_city_traffic_tiles(
+            "test-key", (16.0, 74.0, 18.0, 76.0), zoom=15
+        )
